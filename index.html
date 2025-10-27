@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chess TEAM999 🎃</title>
+<link rel="stylesheet" href="https://unpkg.com/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500&display=swap');
+  body { margin:0; font-family:'Orbitron',sans-serif; background:linear-gradient(160deg,#0f0c29,#302b63,#24243e); color:#fff; display:flex; flex-direction:column; align-items:center; min-height:100vh; }
+  h1 { font-size:3em; margin:20px 0; color:#ff4c4c; text-shadow:0 0 15px #ff4c4c,0 0 30px #ff4c4c; }
+  .login, .game { background:rgba(0,0,0,0.6); padding:20px; border-radius:15px; box-shadow:0 0 20px #ff4c4c; margin-bottom:20px; width:90%; max-width:400px; text-align:center; }
+  input { width:80%; padding:10px; margin:5px 0; border-radius:8px; border:none; font-size:1em; }
+  button { padding:10px 15px; margin:5px; border-radius:10px; border:none; background:#ff4c4c; color:#fff; font-weight:bold; cursor:pointer; transition:0.3s; }
+  button:hover { background:#ff0000; box-shadow:0 0 15px #ff4c4c; }
+  #board { width:100%; max-width:400px; margin-top:20px; }
+  .admin-btn { background:gold; color:black; font-weight:bold; margin-top:10px; }
+</style>
+</head>
+<body>
+<h1>Chess TEAM999 🎃</h1>
+
+<!-- Login Section -->
+<div class="login" id="loginDiv">
+  <h2>Sign In / Register</h2>
+  <input type="email" id="emailInput" placeholder="Email"><br>
+  <input type="password" id="passwordInput" placeholder="Password"><br>
+  <button onclick="register()">Register</button>
+  <button onclick="login()">Login</button>
+</div>
+
+<!-- Game Section -->
+<div class="game" id="gameDiv" style="display:none;">
+  <h2>Welcome <span id="usernameDisplay"></span></h2>
+  <p>ELO: <span id="eloDisplay">500</span></p>
+  <button onclick="createRoom()">Create Room</button><br>
+  <input type="text" id="roomIdInput" placeholder="Room ID to join">
+  <button onclick="joinRoom()">Join Room</button>
+  <div id="board"></div>
+  <button class="admin-btn" onclick="adminDiamond()" id="adminBtn" style="display:none;">💎 Admin Diamond</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/1.0.0/chess.min.js"></script>
+<script src="https://unpkg.com/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js";
+import { getDatabase, ref, set, get, push, onValue } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-database.js";
+
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBGJxOdc6h-51HieHrKpbtwKgTaYAVkn2c",
+  authDomain: "chess-team999.firebaseapp.com",
+  databaseURL: "https://chess-team999-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "chess-team999",
+  storageBucket: "chess-team999.firebasedestorage.app",
+  messagingSenderId: "686461504251",
+  appId: "1:686461504251:web:1f116fa78d7dd2cbb1fe5e"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+
+let currentUID = "";
+let currentRoom = "";
+let game = new Chess();
+let board = null;
+
+// Register
+window.register = async function(){
+  const email = document.getElementById('emailInput').value;
+  const password = document.getElementById('passwordInput').value;
+  try{
+    const user = await createUserWithEmailAndPassword(auth,email,password);
+    currentUID = user.user.uid;
+    await set(ref(db,'users/'+currentUID), {username: email.split('@')[0], elo:500});
+    showGameUI();
+  } catch(e){ alert(e.message); }
+}
+
+// Login
+window.login = async function(){
+  const email = document.getElementById('emailInput').value;
+  const password = document.getElementById('passwordInput').value;
+  try{
+    const user = await signInWithEmailAndPassword(auth,email,password);
+    currentUID = user.user.uid;
+    showGameUI();
+  } catch(e){ alert(e.message); }
+}
+
+// Show Game UI
+function showGameUI(){
+  document.getElementById('loginDiv').style.display="none";
+  document.getElementById('gameDiv').style.display="block";
+  loadUserData();
+  initChessBoard();
+}
+
+// Load User Data
+async function loadUserData(){
+  const snap = await get(ref(db,'users/'+currentUID));
+  if(snap.exists()){
+    document.getElementById('usernameDisplay').innerText = snap.val().username;
+    document.getElementById('eloDisplay').innerText = snap.val().elo;
+    if(snap.val().username.toLowerCase() === "notaa") document.getElementById('adminBtn').style.display="inline";
+  }
+}
+
+// Admin Diamond
+window.adminDiamond = function(){
+  alert("💎 Admin Diamond clicked!");
+}
+
+// Multiplayer Rooms
+window.createRoom = async function(){
+  const roomRef = push(ref(db,'rooms'));
+  currentRoom = roomRef.key;
+  await set(ref(db,'rooms/'+currentRoom), {players:{[currentUID]:true}, moves:[]});
+  alert("Room created! ID: "+currentRoom);
+}
+
+window.joinRoom = async function(){
+  const roomId = document.getElementById('roomIdInput').value;
+  await set(ref(db,'rooms/'+roomId+'/players/'+currentUID),true);
+  currentRoom = roomId;
+  alert("Joined room: "+roomId);
+  onValue(ref(db,'rooms/'+currentRoom+'/moves'),snap=>{
+    const moves = snap.val()||[];
+    moves.forEach(m=>{
+      game.move(m);
+      board.position(game.fen());
+    });
+  });
+}
+
+// Initialize ChessBoard
+function initChessBoard(){
+  board = Chessboard('board',{
+    draggable:true,
+    position:'start',
+    onDrop: async function(source,target){
+      const move = game.move({from:source,to:target, promotion:'q'});
+      if(move===null) return 'snapback';
+      board.position(game.fen());
+      if(currentRoom){
+        const roomMovesRef = ref(db,'rooms/'+currentRoom+'/moves');
+        const snap = await get(roomMovesRef);
+        const moves = snap.val()||[];
+        moves.push(move.san);
+        await set(roomMovesRef,moves);
+      }
+    }
+  });
+}
+</script>
+</body>
+</html>
